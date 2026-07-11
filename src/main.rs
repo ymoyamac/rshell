@@ -1,6 +1,9 @@
+
 #[allow(unused_imports)]
 use std::io::{self, Write};
-use std::str::FromStr;
+use std::{env, fs, os::unix::fs::PermissionsExt, path::PathBuf, str::FromStr};
+
+const PATH: &str = "PATH";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Cmd {
@@ -9,6 +12,7 @@ pub enum Cmd {
     Type(Command),
     Echo(Command),
     Unknown(String),
+    Exec(Command),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -42,17 +46,27 @@ impl FromStr for Cmd {
 pub struct Command {
     pub command: String,
     pub args: Vec<String>,
-    pub dirs: Option<Vec<String>>,
 }
 
 impl Command {
     pub fn new(command: String, args: Vec<String>) -> Command {
-        Command {
-            command,
-            args,
-            dirs: None,
+        Command { command, args }
+    }
+}
+
+pub fn command_is_in_path(command: &str) -> Result<String, anyhow::Error> {
+    let paths = env::var(PATH).unwrap();
+    let command = PathBuf::from(command);
+    for mut path in env::split_paths(&paths) {
+        path.push(&command);
+        if path.exists()
+            && let Ok(metadata) = fs::metadata(&path)
+            && metadata.permissions().mode() & 0o111 != 0
+        {
+            return Ok(path.to_string_lossy().into_owned());
         }
     }
+    Err(anyhow::anyhow!("error"))
 }
 
 fn main() -> anyhow::Result<()> {
@@ -69,20 +83,3 @@ fn main() -> anyhow::Result<()> {
             Ok(cmd) => match cmd {
                 Cmd::Exit => break,
                 Cmd::NewLine => continue,
-                Cmd::Echo(command) => {
-                    println!("{}", command.args.join(" "))
-                }
-                Cmd::Type(command) => {
-                    if builtin.contains(&command.args[0].as_str()) {
-                        println!("{} is a shell builtin", command.args[0])
-                    } else {
-                        println!("{}: not found", command.args[0]);
-                    }
-                }
-                Cmd::Unknown(msg) => println!("{}", msg),
-            },
-            Err(_) => break,
-        }
-    }
-    Ok(())
-}
